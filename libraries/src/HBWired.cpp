@@ -42,6 +42,8 @@
 #define FRAME_START 1    // Startzeichen gefunden
 #define FRAME_ESCAPE 2   // Escape-Zeichen gefunden
 #define FRAME_SENTACKWAIT 8  // Nachricht wurde gesendet, warte auf ACK
+// quiet time (no unicast from the master to us) before a new OWN_ADDRESS becomes active
+#define ADDRESS_ACTIVATE_IDLE_TIME 2000
 
 // Statics
 HBWDevice::s_PendingActions HBWDevice::pendingActions;
@@ -559,6 +561,14 @@ void HBWDevice::processEvent(byte const * const frameData, byte frameDataLength,
                for(byte i = 4; i < frameDataLength; i++){
                  // allow writing OWN_ADDRESS (E2END-3..E2END) via W command
                  bool privileged = (adrStart+i-4 >= E2END-3);
+                 // OWN_ADDRESS touched: activate it later (see handleNewAddress).
+                 // Not here - the ACK for this very frame must still carry the OLD
+                 // sender address, and hs485d continues the config sequence ('C', ...)
+                 // on the old address.
+                 if (privileged) {
+                   pendingActions.newAddress = true;
+                   newAddressTime = millis();
+                 }
             	 writeEEPROM(adrStart+i-4, frameData[i], privileged);
                }
             };
@@ -967,6 +977,27 @@ void HBWDevice::handleAfterReadConfig() {
 }
 
 
+/* Activate an OWN_ADDRESS that was written via the 'W' command.
+ * The '@a' command can call readAddressFromEEPROM() right away, because it is a
+ * standalone command. 'W' cannot: it is part of a longer config sequence from
+ * hs485d, which keeps addressing the device by its OLD address afterwards.
+ * Switching immediately would make the ACK for the write frame come from the new
+ * address (sender address is taken from ownAddress when sending) and the
+ * following 'C' would be lost.
+ * We therefore wait until the master stops talking TO US. Deliberately not
+ * lastReceivedTime: that one is updated on every byte seen on the bus, so
+ * traffic between other devices would postpone the switch indefinitely.
+ * newAddressTime is only refreshed by unicast frames to ownAddress (see loop). */
+void HBWDevice::handleNewAddress() {
+  if (pendingActions.newAddress && millis() - newAddressTime > ADDRESS_ACTIVATE_IDLE_TIME) {
+    pendingActions.newAddress = false;
+    readAddressFromEEPROM();   // sets ownAddress and triggers a new announce
+    hbwdebug(F("New address activated\n"));
+  }
+  return;
+}
+
+
 // perform device reset/restart
 void HBWDevice::handleResetSystem() {
   if (pendingActions.resetSystem) {
@@ -1034,6 +1065,8 @@ HBWDevice::HBWDevice(uint8_t _devicetype, uint8_t _hardware_version, uint16_t _f
    configPin = NOT_A_PIN;  //inactive by default
    configButtonStatus = 0;
    pendingActions.zeroCommunicationActive = false;	// will be activated by START_ZERO_COMMUNICATION = 'z' command
+   pendingActions.newAddress = false;
+   newAddressTime = 0;
    zStartCounter = 0;
    #ifdef Support_ModuleReset
    pendingActions.resetSystem = false;
@@ -1111,6 +1144,7 @@ uint8_t HBWDevice::get(uint8_t channel, uint8_t* data) {  // returns length
 void HBWDevice::loop()
 {
   handleResetSystem();
+  handleNewAddress();
   handleAfterReadConfig();
   for (uint8_t loopCurrentChannel = 0; loopCurrentChannel < numChannels; loopCurrentChannel++)
   {
@@ -1134,6 +1168,10 @@ void HBWDevice::loop()
   	  }
   	  // Normale Frames: Nur an eigene Adresse oder Broadcast
   	  else if(targetAddress == ownAddress || targetAddress == 0xFFFFFFFF) {
+  	    // pending OWN_ADDRESS change: the master is still talking to us, so its
+  	    // config sequence is not finished yet -> postpone the switch
+  	    if(pendingActions.newAddress && targetAddress == ownAddress)
+  	      newAddressTime = millis();
   	    if(parseFrame()) {
   	      processEvent(frameData, frameDataLength, (targetAddress == 0xFFFFFFFF));
   	    };

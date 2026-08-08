@@ -165,6 +165,7 @@ class HBWDevice {
 		// uint8_t startBooter : 1;
 		// uint8_t startFirmware : 1;
 		uint8_t zeroCommunicationActive : 1;
+		uint8_t newAddress : 1;   // OWN_ADDRESS was written via 'W', activate when bus is idle
 	};
 	static s_PendingActions pendingActions;
   
@@ -195,6 +196,7 @@ class HBWDevice {
     void handleBroadcastAnnounce();
     void handleAfterReadConfig();
     void handleResetSystem();
+    void handleNewAddress();
 	
 	// NEU (OpenCCU-Kompatibilitaet): Discovery-Binary-Search Handler
 	void handleDiscoveryFrame(uint8_t ctrlByte, uint32_t prefix);
@@ -215,6 +217,7 @@ class HBWDevice {
 	uint8_t txEnablePin;  // Pin-Nummer fuer "TX-Enable"
 	uint8_t frameStatus;  // Empfangs-Status
 	unsigned long ownAddress;  // eigene Adresse
+	uint32_t newAddressTime;   // last frame addressed to us while an OWN_ADDRESS change is pending
 // Empfangene Daten
 	// Empfangen
 	boolean frameComplete;
