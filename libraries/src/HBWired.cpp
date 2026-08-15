@@ -504,6 +504,9 @@ void HBWDevice::processEvent(byte const * const frameData, byte frameDataLength,
       switch(frameData[0]){
          case '@':             // 0x40                 // HBW-specifics
            if(frameData[1] == 'a' && frameDataLength == 6) {  // 0x61 "a" -> address set
+        	 /* Setzt die eigene Busadresse und uebernimmt sie sofort (readAddressFromEEPROM unten).
+        	    FHEM: raw-Befehl an das Geraet, z.B. 406142000017 -> Adresse 0x42000017.
+        	    Die CCU nutzt stattdessen den OWN_ADDRESS-Parameter, also 'W' (siehe unten). */
         	 hbwdebug(F("@: Set Address\n"));
         	 // Avoid "central" addresses (like 0000... 000FF)
         	 if (frameData[2] == 0 && frameData[3] == 0 && frameData[4] == 0) {
@@ -558,18 +561,36 @@ void HBWDevice::processEvent(byte const * const frameData, byte frameDataLength,
             if(frameDataLength == frameData[3] + 4) {
                hbwdebug(F("C: Write EEPROM\n"));
                adrStart = ((uint16_t)(frameData[1]) << 8) | frameData[2];  // start adress of eeprom
-               for(byte i = 4; i < frameDataLength; i++){
-                 // allow writing OWN_ADDRESS (E2END-3..E2END) via W command
-                 bool privileged = (adrStart+i-4 >= E2END-3);
-                 // OWN_ADDRESS touched: activate it later (see handleNewAddress).
-                 // Not here - the ACK for this very frame must still carry the OLD
-                 // sender address, and hs485d continues the config sequence ('C', ...)
-                 // on the old address.
-                 if (privileged) {
-                   pendingActions.newAddress = true;
-                   newAddressTime = millis();
+               /* Die obersten 4 Byte (E2END-3..E2END) halten die eigene Busadresse. Sie bleiben fuer
+                  einen gezielten Schreibzugriff offen -- das CCU-Addon setzt die Adresse ueber einen
+                  OWN_ADDRESS-Parameter -- werden bei einem EEPROM-Loeschen aber ausgespart:
+                  FHEM ("set <device> reset") und der Werksreset der CCU schreiben 0xFF ueber den
+                  gesamten Adressraum, das Geraet wuerde sich danach als 0x42FFFFFF melden.
+                  Erkannt wird das wie in loetmeister/HBW-Devices (HmwUnits/HmwDevice.cpp): ab 10 Byte
+                  Nutzdaten ist es kein Parameter-, sondern ein Blockschreibzugriff. Zusaetzlich gilt
+                  0xFF in allen Adressbytes als Loeschen -- als Adresse ist das ohnehin ungueltig. */
+               bool ownAddressWritable = false;
+               if(frameData[3] < 10) {
+                 for(byte i = 4; i < frameDataLength; i++){
+                   if(adrStart+i-4 > E2END - 4 && frameData[i] != 0xFF) {
+                     ownAddressWritable = true;
+                     break;
+                   }
                  }
-            	 writeEEPROM(adrStart+i-4, frameData[i], privileged);
+               }
+               for(byte i = 4; i < frameDataLength; i++){
+            	 writeEEPROM(adrStart+i-4, frameData[i], ownAddressWritable);
+               }
+               if(ownAddressWritable) {
+                 /* Adresse nicht hier schon uebernehmen: das ACK auf genau diesen Schreibzugriff
+                    ginge sonst bereits mit der neuen Quelladresse raus. Es reicht aber auch nicht,
+                    nur auf das ACK zu warten -- die Zentrale spricht das Geraet danach weiter unter
+                    der ALTEN Adresse an: FHEM haengt an die Write-Sequenz ein 'C' (0x43, re read
+                    config) an, hs485d ebenso. handleNewAddress() schaltet daher erst um, wenn
+                    2 s lang kein Unicast mehr an uns kam -- am Bus verifiziert. Kein Neustart
+                    noetig, readAddressFromEEPROM() setzt 'announced' zurueck. */
+                 pendingActions.newAddress = true;
+                 newAddressTime = millis();
                }
             };
             break;
@@ -837,11 +858,7 @@ void HBWDevice::determineSerial(uint8_t* buf, uint32_t address) {
    buf[1] = 'B';
    buf[2] = 'W';
    
-   // subtract base offset to get 7-digit serial number (OWN_ADDRESS range 1120000000-1129999999)
-   if (address >= 1120000000UL)
-      address -= 1120000000UL;
-
-   // append 7 digits
+   // append last 7 digits of own address
    uint8_t* pEnd = &buf[9];
    while (pEnd != &buf[2])
    {
@@ -1065,7 +1082,7 @@ HBWDevice::HBWDevice(uint8_t _devicetype, uint8_t _hardware_version, uint16_t _f
    configPin = NOT_A_PIN;  //inactive by default
    configButtonStatus = 0;
    pendingActions.zeroCommunicationActive = false;	// will be activated by START_ZERO_COMMUNICATION = 'z' command
-   pendingActions.newAddress = false;
+   pendingActions.newAddress = false;	// set after writing OWN_ADDRESS via 'W' command
    newAddressTime = 0;
    zStartCounter = 0;
    #ifdef Support_ModuleReset
