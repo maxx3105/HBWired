@@ -19,11 +19,15 @@
 // v0.03
 // - validate supported devices (see HBWOneWireTempSensors.h)
 // - optimized conversion and measurement sequence to avoid wrong readings
+// v0.04
+// - added identify LED (blinks while IDENTIFY_LED is set in the device config)
 
 
 #define HARDWARE_VERSION 0x01
-#define FIRMWARE_VERSION 0x0003
+#define FIRMWARE_VERSION 0x0004
 #define HMW_DEVICETYPE 0x81 //device ID (make sure to import hbw_1w_t10_v1.xml into FHEM)
+
+#define IDENTIFY_LED_INTERVAL 600   // blink interval of the identify LED in ms
 
 #define NUMBER_OF_TEMP_CHAN 10   // input channels - 1-wire temperature sensors
 #define ADDRESS_START_CONF_TEMP_CHAN 0x7  // first EEPROM address for temperature sensors configuration
@@ -49,7 +53,8 @@ struct hbw_config {
   uint8_t logging_time;     // 0x01
   uint32_t central_address;  // 0x02 - 0x05
   uint8_t direct_link_deactivate:1;   // 0x06:0
-  uint8_t              :7;   // 0x06:1-7
+  uint8_t n_identify_led:1;  // 0x06:1  0=identify LED active (blinking), 1=off
+  uint8_t              :6;   // 0x06:2-7
   hbw_config_onewire_temp TempOWCfg[NUMBER_OF_TEMP_CHAN]; // 0x07 - 0x.. (address step 14)
 } hbwconfig;
 
@@ -90,9 +95,35 @@ void HBTempOWDevice::afterReadConfig()
 HBTempOWDevice* device = NULL;
 
 
+#ifdef IDENTIFY_LED
+// Identify LED, to locate the device inside a distribution board. Blinks as long as
+// IDENTIFY_LED is set in the device config. 'n_identify_led' is stored inverted
+// (see hbw_1w_t10_v1.xml: boolean_integer invert="true"), so the LED stays off with
+// blank EEPROM (0xFF) after a factory reset.
+void identifyLedLoop()
+{
+  static uint32_t lastTime = 0;
+  uint32_t now = millis();
+
+  if (hbwconfig.n_identify_led) {
+    digitalWrite(IDENTIFY_LED, LOW);
+    lastTime = now;
+  }
+  else if (now - lastTime >= IDENTIFY_LED_INTERVAL) {
+    digitalWrite(IDENTIFY_LED, !digitalRead(IDENTIFY_LED));
+    lastTime = now;
+  }
+};
+#endif
+
 
 void setup()
 {
+#ifdef IDENTIFY_LED
+  pinMode(IDENTIFY_LED, OUTPUT);
+  digitalWrite(IDENTIFY_LED, LOW);
+#endif
+
   // variables for all OneWire channels
   OneWire* g_ow = new OneWire(ONEWIRE_PIN);
   uint32_t g_owLastReadTime = 0;
@@ -150,6 +181,9 @@ void setup()
 void loop()
 {
   device->loop();
+#ifdef IDENTIFY_LED
+  identifyLedLoop();
+#endif
 };
 
 

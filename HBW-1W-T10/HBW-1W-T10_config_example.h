@@ -14,15 +14,17 @@ EEPROMClass* EepromPtr = &EEPROM;  // use internal EEPROM
   #define RS485_TXEN 2  // Transmit-Enable
   #define BUTTON A6  // Button fuer Factory-Reset etc.
   #define LED LED_BUILTIN        // Signal-LED
+  #define IDENTIFY_LED 12        // PB4/D12 - Identify-LED, auskommentieren wenn nicht bestueckt
 
   #define ONEWIRE_PIN	10 // Onewire Bus
-  
+
 #else
   #define RS485_RXD 4
   #define RS485_TXD 2
   #define RS485_TXEN 3  // Transmit-Enable
   #define BUTTON 8  // Button fuer Factory-Reset etc.
   #define LED LED_BUILTIN        // Signal-LED
+  #define IDENTIFY_LED 12        // PB4/D12 - Identify-LED, auskommentieren wenn nicht bestueckt
 
   #define ONEWIRE_PIN	10 // Onewire Bus
 

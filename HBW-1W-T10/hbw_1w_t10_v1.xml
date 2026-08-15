@@ -21,6 +21,13 @@
 			<address index="0x0006"/>
 		</physical>	
 	</parameter>
+	<parameter id="IDENTIFY_LED"><!--bit 1 of 0x0006, stored inverted: blank EEPROM (0xFF) = off-->
+		<logical type="boolean" default="false"/>
+		<physical interface="eeprom" size="0.1" type="integer">
+			<address index="6.1"/>
+		</physical>
+		<conversion type="boolean_integer" invert="true"/>
+	</parameter>
 	<enforce id="CENTRAL_ADDRESS" value="1"/>
 	<enforce id="DIRECT_LINK_DEACTIVATE" value="true"/>
 	<parameter id="OWN_ADDRESS">
