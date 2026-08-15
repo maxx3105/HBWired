@@ -21,10 +21,15 @@
 // - optimized conversion and measurement sequence to avoid wrong readings
 // v0.04
 // - added identify LED (blinks while IDENTIFY_LED is set in the device config)
+// v0.05
+// - added DS1825 support (see HBWOneWireTempSensors.h)
+// v0.06
+// - fixed OneWire bus arbitration: the channels held pointers to setup() stack
+//   variables, which got overwritten as soon as loop() ran
 
 
 #define HARDWARE_VERSION 0x01
-#define FIRMWARE_VERSION 0x0004
+#define FIRMWARE_VERSION 0x0006
 #define HMW_DEVICETYPE 0x81 //device ID (make sure to import hbw_1w_t10_v1.xml into FHEM)
 
 #define IDENTIFY_LED_INTERVAL 600   // blink interval of the identify LED in ms
@@ -57,6 +62,13 @@ struct hbw_config {
   uint8_t              :6;   // 0x06:2-7
   hbw_config_onewire_temp TempOWCfg[NUMBER_OF_TEMP_CHAN]; // 0x07 - 0x.. (address step 14)
 } hbwconfig;
+
+/* sensorSearch() writes the sensor IDs into the EEPROM using ADDRESS_START_CONF_TEMP_CHAN.
+ * That constant must match where TempOWCfg actually sits in the config struct - the struct
+ * is read from EEPROM 0x01, so struct offset 6 equals EEPROM address 0x07. Adding a field
+ * in front of TempOWCfg would silently shift the channel config. */
+static_assert(offsetof(hbw_config, TempOWCfg) +1 == ADDRESS_START_CONF_TEMP_CHAN,
+              "ADDRESS_START_CONF_TEMP_CHAN does not match the config struct layout");
 
 
 HBWChannel* channels[NUMBER_OF_CHAN];  // total number of channels for the device
@@ -125,9 +137,10 @@ void setup()
 #endif
 
   // variables for all OneWire channels
+  // must be static: the channels keep pointers to them, so they have to outlive setup()
   OneWire* g_ow = new OneWire(ONEWIRE_PIN);
-  uint32_t g_owLastReadTime = 0;
-  uint8_t g_owCurrentChannel = OW_CHAN_INIT; // always init with OW_CHAN_INIT! used as trigger/reset in channel loop()
+  static uint32_t g_owLastReadTime = 0;
+  static uint8_t g_owCurrentChannel = OW_CHAN_INIT; // always init with OW_CHAN_INIT! used as trigger/reset in channel loop()
 
   // create channels
   for(uint8_t i = 0; i < NUMBER_OF_TEMP_CHAN; i++) {
