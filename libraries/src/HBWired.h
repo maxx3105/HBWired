@@ -19,7 +19,8 @@
 // #define Support_HBWLink_InfoEvent
 
 // #define Support_ModuleReset  // enable reset comand, to restart module "!!" (hexstring 2121)
-#define Support_WDT  // enable 1 second watchdog timer
+#define Support_WDT  // enable 1 second watchdog timer. Should be kept enabled for booter to work
+#define Support_Discovery  // Discovery default enabled. Comment out to reduce program size
 
 
 class HBWDevice;
@@ -161,11 +162,11 @@ class HBWDevice {
 	{
 		uint8_t afterReadConfig : 1;
 		uint8_t announced : 1;
-		// uint8_t resetSystem : 1;   // ersetzt durch restartDevice()
+		// uint8_t resetSystem : 1;
+		uint8_t readAddress : 1;   // eigene Busadresse neu aus dem EEPROM lesen (nach 'W' auf E2END-3..E2END)
 		// uint8_t startBooter : 1;
 		// uint8_t startFirmware : 1;
 		uint8_t zeroCommunicationActive : 1;
-		uint8_t newAddress : 1;   // OWN_ADDRESS was written via 'W', activate when bus is idle
 	};
 	static s_PendingActions pendingActions;
   
@@ -195,7 +196,7 @@ class HBWDevice {
 
     void handleBroadcastAnnounce();
     void handleAfterReadConfig();
-    void handleNewAddress();
+    void handleReadAddress();
 	
 	// NEU (OpenCCU-Kompatibilitaet): Discovery-Binary-Search Handler
 	void handleDiscoveryFrame(uint8_t ctrlByte, uint32_t prefix);
@@ -216,7 +217,6 @@ class HBWDevice {
 	uint8_t txEnablePin;  // Pin-Nummer fuer "TX-Enable"
 	uint8_t frameStatus;  // Empfangs-Status
 	unsigned long ownAddress;  // eigene Adresse
-	uint32_t newAddressTime;   // last frame addressed to us while an OWN_ADDRESS change is pending
 // Empfangene Daten
 	// Empfangen
 	boolean frameComplete;
