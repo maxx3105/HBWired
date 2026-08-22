@@ -21,15 +21,15 @@
 			<address index="0x0006"/>
 		</physical>	
 	</parameter>
+	<parameter id="IDENTIFY_LED"><!--bit 1 of 0x0006, stored inverted: blank EEPROM (0xFF) = off-->
+		<logical type="boolean" default="false"/>
+		<physical interface="eeprom" size="0.1" type="integer">
+			<address index="6.1"/>
+		</physical>
+		<conversion type="boolean_integer" invert="true"/>
+	</parameter>
 	<enforce id="CENTRAL_ADDRESS" value="1"/>
 	<enforce id="DIRECT_LINK_DEACTIVATE" value="true"/>
-	<parameter id="OWN_ADDRESS">
-		<logical type="integer" default="1" min="1" max="9999999"/>
-		<physical type="integer" size="4" interface="eeprom">
-			<address index="0x03FC"/>
-		</physical>
-		<conversion type="integer_integer_scale" offset="1120000000" factor="1"/>
-	</parameter>
 </paramset>
 
 <frames>
@@ -112,6 +112,7 @@
 					<option id="DS18B20"/>
 					<option id="DS18S20"/>
 					<option id="DS1822"/>
+					<option id="DS1825"/>
 					<option id="REMOVE_SENSOR"/>
 				</logical>
 				<physical size="1.0" type="integer" interface="eeprom">
@@ -122,7 +123,8 @@
 					<value_map to_device="true" from_device="true" parameter_value="1" device_value="0x28"/>
 					<value_map to_device="true" from_device="true" parameter_value="2" device_value="0x10"/>
 					<value_map to_device="true" from_device="true" parameter_value="3" device_value="0x22"/>
-					<value_map to_device="true" from_device="false" parameter_value="4" device_value="0xFF"/>
+					<value_map to_device="true" from_device="true" parameter_value="4" device_value="0x3B"/>
+					<value_map to_device="true" from_device="false" parameter_value="5" device_value="0xFF"/>
 				</conversion>
 			</parameter>
 		</paramset>
