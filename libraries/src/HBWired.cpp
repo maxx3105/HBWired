@@ -7,12 +7,13 @@
  *
  *  HomeBrew-Wired RS485-Protokoll 
  *
- * Last updated: 04.02.2026
+ * Last updated: 14.08.2026
  */
 
 #include "HBWired.h"
 #include "HBW_eeprom.h"
 #include <avr/wdt.h>
+
 
 /* Boot-Marker fuer den HBW-Booter -- Wert UND Adresse (RAMEND-3) MUESSEN mit
  * HBW-Booter/bootmagic.h uebereinstimmen. NUR der 'u'-Update-Handler unten setzt ihn kurz
@@ -21,7 +22,7 @@
  * Die App braucht dafuer KEINEN Linker-Flag -- Details in bootmagic.h. */
 #define BOOT_MAGIC_VAL   0xB007DA7AUL
 #define BOOT_MAGIC_CELL  (*(volatile uint32_t*)(RAMEND-3))
-
+// TODO, include bootmagic.h instead of defines
 
 // bus must be idle 210 + rand(0..100) ms
 #define DIFS_CONSTANT 210
@@ -65,7 +66,7 @@ uint32_t HBWDevice::getOwnAddress() {
 }
 
 
-boolean HBWDevice::parseFrame () { // returns true, if event needs to be processed by the module
+boolean HBWDevice::parseFrame() { // returns true, if event needs to be processed by the module
 // Wird aufgerufen, wenn eine komplette Nachricht empfangen wurde
 
   byte seqNumReceived;
@@ -290,8 +291,8 @@ void HBWDevice::receive(){
   // Frame Control Byte might be used before a message is completely received
   static byte rxFrameControlByte;
 
-#define ADDRESSLENGTH 4
-#define ADDRESSLENGTHLONG 9
+  static const uint8_t  ADDRESSLENGTH = 4;
+  static const uint8_t  ADDRESSLENGTHLONG = 9;
   static byte framePointer;
   static byte addressPointer;
   static uint16_t crc16checksum;
@@ -469,37 +470,27 @@ void HBWDevice::processEvent(byte const * const frameData, byte frameDataLength,
           default:
             zStartCounter = 0;  // other broadcast, so reset
          }
-         return;
+         return;  // no response (no ACK) to above frames needed
       };
-
-      if (pendingActions.zeroCommunicationActive) {				// block any messages in this state, except:
-         /* 'u' wird IMMER mitkompiliert. Frueher hing der Handler an
-            #if defined(_HAS_BOOTLOADER_) && defined(BOOTSTART) -- das war fehleranfaellig: Fehlte das
-            Build-Flag (es muss ALLE Uebersetzungseinheiten erreichen, ein #define im Sketch genuegt
-            NICHT) oder war BOOTSTART fuer die MCU nicht definiert (z.B. ATmega644P/1284P), verschwand
-            der Handler LAUTLOS -- das Geraet war nach dem Flashen nie wieder ueber den Bus updatebar
-            und nur noch per ISP erreichbar.
-            Die paar Byte sind es nicht wert: Ohne Booter ist der Handler harmlos, der Watchdog-Reset
-            startet dann einfach die App neu. Und 'u' kommt ohnehin nur nach 'z z' und nur an genau
-            dieses Geraet, also ausschliesslich bei einem gezielt angestossenen Firmware-Update. */
-         switch(frameData[0]){
-            case 'u':   // Update: erst ACK (hs485d/CCU wartet darauf!), dann Marker + Watchdog-Reset
-                        // -> der HBW-Booter erkennt WDRF + Marker und bleibt im Update-Modus
-               txFrame.targetAddress = senderAddress;
-               sendAck();
-               BOOT_MAGIC_CELL = BOOT_MAGIC_VAL;   // nur HIER gesetzt: hebt 'u' von '!!'/Restart ab
-               wdt_enable(WDTO_15MS);
-               while(1);
-         }
-         return;
-      };
-      zStartCounter = 0;  // other message, so reset
 
       txFrame.targetAddress = senderAddress;
       // gibt es was zu verarbeiten -> Ja, die Kommunikationsschicht laesst nur Messages durch,
       // die auch Daten enthalten
 
-      txFrame.controlByte = 0x78;
+      txFrame.controlByte = 0x78;  // sendAck, etc. will overwrite if nessesary
+
+      if (pendingActions.zeroCommunicationActive) {				// block any messages in this state, except:
+         switch(frameData[0]){
+            case 'u':                                                              // Update (Bootloader starten)
+               // der HBW-Booter erkennt WDRF + BOOT_MAGIC_VAL und bleibt im Update-Modus
+               BOOT_MAGIC_CELL = BOOT_MAGIC_VAL;   // nur HIER gesetzt: hebt 'u' von '!!'/Restart ab
+               restartDevice(onlyAck);
+               break;
+         }
+         return;
+      }
+      zStartCounter = 0;  // other message, so reset
+
 
       switch(frameData[0]){
          case '@':             // 0x40                 // HBW-specifics
@@ -522,7 +513,7 @@ void HBWDevice::processEvent(byte const * const frameData, byte frameDataLength,
          case '!':                                                             // reset the Module
             // reset the Module jump after the bootloader
         	// Nur wenn das zweite Zeichen auch ein "!" ist
-            if(frameData[1] == '!') { pendingActions.resetSystem = true; };  // don't reset immediately, send ACK first
+            if(frameData[1] == '!') { restartDevice(onlyAck); };  // don't reset immediately, send ACK first
             break;
          #endif
          case 'A':                                                             // Announce
@@ -1035,18 +1026,14 @@ void HBWDevice::handleNewAddress() {
 }
 
 
-// perform device reset/restart
-void HBWDevice::handleResetSystem() {
-  if (pendingActions.resetSystem) {
-   #if defined (Support_ModuleReset)
+// perform device reset/restart. Call with _sendAck = true, when in response to a command (like 'u')
+void HBWDevice::restartDevice(bool _sendAck) {
+    if (_sendAck) sendAck();
     #if defined (Support_WDT)
     RESET_HARDWARE();
     #else
     RESET_SOFTWARE();
     #endif
-   #endif
-  }
-  return;
 }
 
 
@@ -1105,9 +1092,7 @@ HBWDevice::HBWDevice(uint8_t _devicetype, uint8_t _hardware_version, uint16_t _f
    pendingActions.newAddress = false;	// set after writing OWN_ADDRESS via 'W' command
    newAddressTime = 0;
    zStartCounter = 0;
-   #ifdef Support_ModuleReset
-   pendingActions.resetSystem = false;
-   #endif
+   // pendingActions.resetSystem = false;
    #ifdef Support_WDT
    ENABLE_WATCHDOG();
    #endif
@@ -1180,7 +1165,6 @@ uint8_t HBWDevice::get(uint8_t channel, uint8_t* data) {  // returns length
 // The loop function is called in an endless loop
 void HBWDevice::loop()
 {
-  handleResetSystem();
   handleNewAddress();
   handleAfterReadConfig();
   for (uint8_t loopCurrentChannel = 0; loopCurrentChannel < numChannels; loopCurrentChannel++)

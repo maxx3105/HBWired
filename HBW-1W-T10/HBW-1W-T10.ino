@@ -139,6 +139,7 @@ void setup()
   // variables for all OneWire channels
   // must be static: the channels keep pointers to them, so they have to outlive setup()
   OneWire* g_ow = new OneWire(ONEWIRE_PIN);
+  // must be static: the channels keep pointers to these, so they have to outlive setup()
   static uint32_t g_owLastReadTime = 0;
   static uint8_t g_owCurrentChannel = OW_CHAN_INIT; // always init with OW_CHAN_INIT! used as trigger/reset in channel loop()
 
